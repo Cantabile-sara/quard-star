@@ -1,0 +1,13 @@
+qemu-6.0.0.tar.xz
+output/
+*.o
+*.a
+*.so
+*.d
+*.pyc
+__pycache__/
+*.log
+*.map
+*.lst
+*.zip
+*.tar.*
