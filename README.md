@@ -1,8 +1,8 @@
-# Quard-Star 嵌入式 Linux 项目（ch1 → ch4）
+# Quard-Star 嵌入式 Linux 项目（ch1 → ch5）
 
 基于开源教程 [quard\_star\_tutorial](https://quard-star-tutorial.readthedocs.io/) 的  
 "基于 QEMU RISC-V 从零构建嵌入式 Linux 系统" 系列实践记录。  
-本仓库保存从 ch1 到 ch4 完成后的现场，作为后续继续学习的稳定基线。
+本仓库保存从 ch1 到 ch5 完成后的现场，作为后续继续学习的稳定基线。
 
 ---
 
@@ -16,7 +16,7 @@
 
 ---
 
-## 二、ch1 到 ch4 各做了什么
+## 二、ch1 到 ch5 各做了什么
 
 ### ch1 编译 QEMU
 
@@ -61,21 +61,50 @@
 - 现象：`./run.sh` 后串口打印 `Hello Quard Star board!`，  
   标志 **MROM → Flash → startup.s → UART0** 启动链打通。
 
+### ch5 移植 OpenSBI 0.9（ch5-1 理论 + ch5-2 实操）
+- ch5-1：理解多级 BootLoader（BL0→BL1→BL2）与 OpenSBI 概念。
+  启动链：MaskROM → lowlevelboot(BL1) → OpenSBI(BL2) → Linux。
+  OpenSBI 运行于 M 模式，用设备树描述硬件，放在 DDR 0x80000000。
+- ch5-2：下载 opensbi 0.9 源码，新增自定义平台 opensbi-0.9/platform/quard_star/：
+  - config.mk：FW_JUMP=y，FW_TEXT_START=0x80000000，FW_JUMP_ADDR=0x0。
+  - objects.mk：platform-objs-y += platform.o。
+  - platform.c（166 行）：platform_ops 函数表把串口/中断/定时器/IPI
+    全部指向 fdt_xxx 通用函数，从设备树读取硬件信息；
+    fw_platform_init() 从设备树读 hart 数量，final_init() 修订设备树。
+- 修改 build.sh：追加 OpenSBI 编译（make CROSS_COMPILE=... PLATFORM=quard_star），
+  固件合成目录改为 output/fw/，并新增第三条 dd 把 fw_jump.bin 写到 fw.bin 的 2MB 偏移处。
+- 修改 run.sh：固件路径从 output/lowlevelboot/fw.bin 改为 output/fw/fw.bin。
+- 验证：output/opensbi/fw_jump.bin（74KB）生成，output/fw/fw.bin 为 32MB。
+- 现象：./run.sh 仍只打印 Hello Quard Star board!，看不到 OpenSBI 输出。
+  因为此时 lowlevelboot 固件和设备树还没改，程序尚未真正跳转进 OpenSBI，
+  ch6 才写设备树完成真正跳转。
+
 ---
 
 ## 三、目录结构
 
 ```
 quard-star/
-├── build.sh                 # 编译脚本：QEMU + 固件 + 32MB fw.bin
-├── run.sh                   # 启动脚本：-M quard-star ... -drive if=pflash
-├── qemu-6.0.0/              # QEMU 源码（已加入自定义板卡代码）
-│   └── hw/riscv/quard_star.c   include/hw/riscv/quard_star.h
-├── output/                  # 编译产物：qemu-system-riscv64、fw.bin 等
-├── lowlevelboot/            # 第一段固件
+├── build.sh                    # 编译脚本：QEMU + lowlevelboot + OpenSBI + 32MB fw.bin
+├── run.sh                      # 启动脚本：-M quard-star -m 1G -smp 8 -drive if=pflash ...
+├── qemu-6.0.0/                 # QEMU 源码（已加入自定义板卡代码）
+│   ├── hw/riscv/quard_star.c
+│   └── include/hw/riscv/quard_star.h
+├── opensbi-0.9/                # OpenSBI 0.9 源码（ch5 新增）
+│   └── platform/quard_star/    # 自定义平台（ch5 核心成果）
+│       ├── config.mk
+│       ├── objects.mk
+│       └── platform.c
+├── output/                     # 编译产物（不入库，可由 build.sh 重新生成）
+│   ├── qemu/                   # 编译好的 qemu-system-riscv64
+│   ├── lowlevelboot/           # 第一段固件产物
+│   ├── opensbi/                # OpenSBI 的 fw_jump.bin
+│   └── fw/fw.bin               # 最终 32MB Flash 镜像（BL1 + BL2）
+├── lowlevelboot/               # 第一段固件源码
 │   ├── startup.s
 │   └── boot.lds
-└── README.md                # 本文件
+├── README.md
+└── v0.9.tar.gz                 # OpenSBI 源码包（不入库）
 ```
 
 ---
@@ -84,7 +113,7 @@ quard-star/
 
 ```bash
 cd ~/quard_star
-./build.sh          # 编译 QEMU 与固件（首次约十几分钟）
+./build.sh          # 编译 QEMU 与固件
 ./run.sh            # 启动，应打印 Hello Quard Star board!
 ```
 
