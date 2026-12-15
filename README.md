@@ -1,4 +1,4 @@
-# Quard-Star 嵌入式 Linux 项目（ch1 → ch5）
+# riscv_linux_driver  嵌入式 Linux 项目（ch1 → ch5）
 
 基于开源教程 [quard\_star\_tutorial](https://quard-star-tutorial.readthedocs.io/) 的  
 "基于 QEMU RISC-V 从零构建嵌入式 Linux 系统" 系列实践记录。  
@@ -84,7 +84,7 @@
 ## 三、目录结构
 
 ```
-quard-star/
+riscv_linux_driver/
 ├── build.sh                    # 编译脚本：QEMU + lowlevelboot + OpenSBI + 32MB fw.bin
 ├── run.sh                      # 启动脚本：-M quard-star -m 1G -smp 8 -drive if=pflash ...
 ├── qemu-6.0.0/                 # QEMU 源码（已加入自定义板卡代码）
