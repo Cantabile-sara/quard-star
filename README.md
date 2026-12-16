@@ -1,8 +1,8 @@
-# riscv_linux_driver  嵌入式 Linux 项目（ch1 → ch5）
+# riscv_linux_driver  嵌入式 Linux 项目（ch1 → ch6）
 
 基于开源教程 [quard\_star\_tutorial](https://quard-star-tutorial.readthedocs.io/) 的  
 "基于 QEMU RISC-V 从零构建嵌入式 Linux 系统" 系列实践记录。  
-本仓库保存从 ch1 到 ch5 完成后的现场，作为后续继续学习的稳定基线。
+本仓库保存从 ch1 到 ch6 完成后的现场，作为后续继续学习的稳定基线。
 
 ---
 
@@ -16,7 +16,7 @@
 
 ---
 
-## 二、ch1 到 ch5 各做了什么
+## 二、已完成的工作
 
 ### ch1 编译 QEMU
 
@@ -76,8 +76,23 @@
 - 修改 run.sh：固件路径从 output/lowlevelboot/fw.bin 改为 output/fw/fw.bin。
 - 验证：output/opensbi/fw_jump.bin（74KB）生成，output/fw/fw.bin 为 32MB。
 - 现象：./run.sh 仍只打印 Hello Quard Star board!，看不到 OpenSBI 输出。
-  因为此时 lowlevelboot 固件和设备树还没改，程序尚未真正跳转进 OpenSBI，
-  ch6 才写设备树完成真正跳转。
+
+### ch6 设备树与跳转 OpenSBI
+
+本章让第一段固件真正跳进 OpenSBI，启动链首次进入 BL2。
+
+- **新增 `dts/quard_star_sbi.dts`**：完整设备树，描述根节点（`#address-cells=2` / `#size-cells=2`）、1GB `memory@80000000`、8 个 CPU 节点（各自 phandle 与内嵌 `interrupt-controller`）、`cpu-map`、3 个 UART（`ns16550a`，PLIC IRQ 10/11/12）、PLIC（`riscv,plic0`，16 个中断上下文）、CLINT（`riscv,clint0`）以及 `chosen/stdout-path`。
+- **修改 `lowlevelboot/startup.s`**：从"打印 Hello"改为"搬运 + 跳转"：
+  - 定义 `loop`（非启动核延时错峰）与 `load_data`（Flash → DDR，按 4 字节 `lw`/`sw` 搬运）两个宏；
+  - 把 OpenSBI 从 Flash `0x20200000` 搬到 DDR `0x80000000`，把 DTB 从 Flash `0x20080000` 搬到 DDR `0x82200000`；
+  - core0 直接跳转，其余核延时等待；设置 `a0 = mhartid`、`a1 = DTB 地址` 后 `jr` 到 `0x80000000`。
+  - `boot.lds` 不变，代码仍在 Flash 中 XIP 执行。
+- **修改 `build.sh`**：新增 `dtc` 编译 DTB 到 `output/opensbi/quard_star_sbi.dtb`；固件合成增加 `dd seek=512`（`bs=1k`），把 DTB 写到 `fw.bin` 的 512KB 偏移（对应 Flash `0x20080000`）。`run.sh` 不变。
+- **验证**：
+  - `dd if=output/fw/fw.bin bs=1k skip=512 count=1 2>/dev/null | xxd | head -4` 看到 DTB 魔数 `d00dfeed`；
+  - `dtc -I dtb -O dts` 反编译回读，核对 phandle 与中断配置；
+  - `./run.sh` 打印 OpenSBI v0.9 logo 与 `Platform HART Count : 8`。
+- **关键约定**：`a0 = hart id`、`a1 = DTB 物理地址` 是 RISC-V SBI 启动参数，OpenSBI 的 `fw_platform_init(arg1)` 据此解析设备树（与 ch5 闭环）；`stdout-path` 必须与 uart0 节点路径完全一致，否则固件运行但串口无输出。
 
 ---
 
@@ -90,21 +105,20 @@ riscv_linux_driver/
 ├── qemu-6.0.0/                 # QEMU 源码（已加入自定义板卡代码）
 │   ├── hw/riscv/quard_star.c
 │   └── include/hw/riscv/quard_star.h
-├── opensbi-0.9/                # OpenSBI 0.9 源码（ch5 新增）
-│   └── platform/quard_star/    # 自定义平台（ch5 核心成果）
-│       ├── config.mk
-│       ├── objects.mk
-│       └── platform.c
-├── output/                     # 编译产物（不入库，可由 build.sh 重新生成）
-│   ├── qemu/                   # 编译好的 qemu-system-riscv64
-│   ├── lowlevelboot/           # 第一段固件产物
-│   ├── opensbi/                # OpenSBI 的 fw_jump.bin
-│   └── fw/fw.bin               # 最终 32MB Flash 镜像（BL1 + BL2）
-├── lowlevelboot/               # 第一段固件源码
-│   ├── startup.s
+├── opensbi-0.9/                # OpenSBI 0.9 源码
+│   └── platform/quard_star/    # 自定义平台
+├── dts/                     # 设备树源码（ch6 新增）
+│   └── quard_star_sbi.dts   # 描述 CPU / UART / PLIC / CLINT / memory
+├── lowlevelboot/            # 第一段固件源码
+│   ├── startup.s            # ch6：搬运 OpenSBI/DTB 到 DDR 并跳转
 │   └── boot.lds
+├── output/                  # 编译产物（不入库，可由 build.sh 重新生成）
+│   ├── qemu/                # 编译好的 qemu-system-riscv64
+│   ├── lowlevelboot/        # 第一段固件产物
+│   ├── opensbi/             # OpenSBI 的 fw_jump.bin 与 quard_star_sbi.dtb
+│   └── fw/fw.bin            # 最终 32MB Flash 镜像（BL1 + DTB + BL2）
 ├── README.md
-└── v0.9.tar.gz                 # OpenSBI 源码包（不入库）
+└── v0.9.tar.gz              # OpenSBI 源码包（不入库）
 ```
 
 ---
@@ -114,7 +128,7 @@ riscv_linux_driver/
 ```bash
 cd ~/quard_star
 ./build.sh          # 编译 QEMU 与固件
-./run.sh            # 启动，应打印 Hello Quard Star board!
+./run.sh            # 启动，应看到 OpenSBI v0.9 日志与 Platform HART Count : 8
 ```
 
 若 `build.sh` 中 `make -j16` 导致内存不足，改成 `-j$(nproc)` 或 `-j2`。
